@@ -6,17 +6,35 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.teamcode.corelib.control.DebouncedButton;
+import org.firstinspires.ftc.teamcode.corelib.control.DisasterGamePad;
+
 @TeleOp(name="MainTeleOp", group="Linear OpMode")
 
 public class MainTeleOp extends LinearOpMode
 {
 
     private ElapsedTime runtime = new ElapsedTime();
+
+    // Defining the main motors
     private DcMotor frontLeftDrive = null;
     private DcMotor backLeftDrive = null;
     private DcMotor frontRightDrive = null;
     private DcMotor backRightDrive = null;
     private DcMotor intakeMotor = null;
+    private DcMotor LaunchMotor = null;
+
+    // Important Values
+    private double intakePower = 0.0;
+    private double PowerIncrement = 0.05;
+    private double CurrentPower = 0.0;
+
+    // Input System
+    private DisasterGamePad _driverOneGamepad;
+    private DebouncedButton _increaseLaunchPower;
+    private DebouncedButton _decreaseLaunchPower;
+    private DebouncedButton _increaseIncrement;
+    private DebouncedButton _decreaseIncrement;
 
     @Override
     public void runOpMode() {
@@ -29,23 +47,19 @@ public class MainTeleOp extends LinearOpMode
         backRightDrive = hardwareMap.get(DcMotor.class, "br");
 
         intakeMotor = hardwareMap.get(DcMotor.class,"intakeMotor");
+        LaunchMotor = hardwareMap.get(DcMotor.class, "launch_motor");
 
-        // ########################################################################################
-        // !!!            IMPORTANT Drive Information. Test your motor directions.            !!!!!
-        // ########################################################################################
-        // Most robots need the motors on one side to be reversed to drive forward.
-        // The motor reversals shown here are for a "direct drive" robot (the wheels turn the same direction as the motor shaft)
-        // If your robot has additional gear reductions or uses a right-angled drive, it's important to ensure
-        // that your motors are turning in the correct direction.  So, start out with the reversals here, BUT
-        // when you first test your robot, push the left joystick forward and observe the direction the wheels turn.
-        // Reverse the direction (flip FORWARD <-> REVERSE ) of any wheel that runs backward
-        // Keep testing until ALL the wheels move the robot forward when you push the left joystick forward.
+        // Setting the direction for the 4 main drive motors
         frontLeftDrive.setDirection(DcMotor.Direction.REVERSE);
         backLeftDrive.setDirection(DcMotor.Direction.REVERSE);
         frontRightDrive.setDirection(DcMotor.Direction.FORWARD);
         backRightDrive.setDirection(DcMotor.Direction.FORWARD);
 
+        // Setting the direction for the intake motor
         intakeMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+
+        // Initialize
+        initialize();
 
         // Wait for the game to start (driver presses START)
         telemetry.addData("Status", "Initialized");
@@ -54,22 +68,18 @@ public class MainTeleOp extends LinearOpMode
         waitForStart();
         runtime.reset();
 
-
         while (opModeIsActive())
         {
             double max;
-
 
             double axial = -gamepad1.left_stick_y;
             double lateral = gamepad1.left_stick_x;
             double yaw = gamepad1.right_stick_x;
 
-
             double frontLeftPower = axial + lateral + yaw;
             double frontRightPower = axial - lateral - yaw;
             double backLeftPower = axial - lateral + yaw;
             double backRightPower = axial + lateral - yaw;
-
 
             max = Math.max(Math.abs(frontLeftPower), Math.abs(frontRightPower));
             max = Math.max(max, Math.abs(backLeftPower));
@@ -82,15 +92,9 @@ public class MainTeleOp extends LinearOpMode
                 backRightPower /= max;
             }
 
-
-            if (gamepad1.a){
-                //start intake
-                intakeMotor.setPower(800);
-            }
-            else if(!gamepad1.a){
-                //stop intake
-                intakeMotor.setPower(0);
-            }
+            //update main components
+            updateIntake();
+            updateLauncher();
 
             // Send calculated power to wheels
             frontLeftDrive.setPower(frontLeftPower);
@@ -102,7 +106,63 @@ public class MainTeleOp extends LinearOpMode
             telemetry.addData("Status", "Run Time: " + runtime.toString());
             telemetry.addData("Front left/Right", "%4.2f, %4.2f", frontLeftPower, frontRightPower);
             telemetry.addData("Back  left/Right", "%4.2f, %4.2f", backLeftPower, backRightPower);
+
+            // Display Intake Power
+            telemetry.addData("Intake Power", intakePower);
+
             telemetry.update();
         }
+    }
+
+    public void initialize(){
+        //Defining main gamepads
+        _driverOneGamepad = new DisasterGamePad(gamepad1);
+
+        //Gamepad One bindings
+        _decreaseLaunchPower = new DebouncedButton(_driverOneGamepad.getDpadDown());
+        _increaseLaunchPower = new DebouncedButton(_driverOneGamepad.getDpadUp());
+        //Right trigger = intake
+        //Left trigger = reverse intake
+
+        //Gamepad Two bindings
+
+       // _decreaseIncrement = new DebouncedButton(_driverOneGamepad.getLeftBumper());
+       // _increaseIncrement = new DebouncedButton(_driverOneGamepad.getRightBumper());
+    }
+
+    public void updateLauncher(){
+        if (_increaseLaunchPower.getRise()){
+            CurrentPower += PowerIncrement;
+        }
+
+        if (_decreaseLaunchPower.getRise()){
+            CurrentPower -= PowerIncrement;
+
+        }
+        LaunchMotor.setPower(CurrentPower);
+    }
+
+    public void updateIntake(){
+        // Detect Right Or Left Trigger and Manipulate Intake Accordingly
+        if (gamepad1.right_trigger_pressed){
+            //start intake
+            intakePower = 1;
+        }
+        else if(!gamepad1.right_trigger_pressed){
+            //stop intake
+            intakePower = 0;
+        }
+
+        if (gamepad1.left_trigger_pressed){
+            //reverse intake
+            intakePower = -1;
+        }
+        else if(!gamepad1.left_trigger_pressed){
+            //stop intake
+            intakePower = 0;
+        }
+
+        // Send Power and Direction to Intake System
+        intakeMotor.setPower(intakePower);
     }
 }
