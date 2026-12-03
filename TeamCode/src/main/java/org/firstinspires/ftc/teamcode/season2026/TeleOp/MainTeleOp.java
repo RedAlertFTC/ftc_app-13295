@@ -3,11 +3,13 @@ package org.firstinspires.ftc.teamcode.season2026.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.corelib.control.DebouncedButton;
 import org.firstinspires.ftc.teamcode.corelib.control.DisasterGamePad;
+import org.firstinspires.ftc.teamcode.corelib.hardware.ContinuousServoHelper;
 
 @TeleOp(name="MainTeleOp", group="Linear OpMode")
 
@@ -22,19 +24,26 @@ public class MainTeleOp extends LinearOpMode
     private DcMotor frontRightDrive = null;
     private DcMotor backRightDrive = null;
     private DcMotor intakeMotor = null;
-    private DcMotor LaunchMotor = null;
+    private DcMotorEx LaunchMotor = null;
 
     // Important Values
     private double intakePower = 0.0;
-    private double PowerIncrement = 0.05;
-    private double CurrentPower = 0.0;
+    private double currentRPM = 0.0;
+    private double targetRPM = 0.0;
+    private double RPMIncrement = 100.0;
+    private double ticksPerRevolution = 28.0;
+
 
     // Input System
     private DisasterGamePad _driverOneGamepad;
     private DebouncedButton _increaseLaunchPower;
     private DebouncedButton _decreaseLaunchPower;
-    private DebouncedButton _increaseIncrement;
-    private DebouncedButton _decreaseIncrement;
+    private DebouncedButton _stopLauncher;
+    private DebouncedButton _shootOneBall;
+    private DebouncedButton _continuousShoot;
+
+    // Other Classes
+    private ContinuousServoHelper _servoHelper;
 
     @Override
     public void runOpMode() {
@@ -47,7 +56,10 @@ public class MainTeleOp extends LinearOpMode
         backRightDrive = hardwareMap.get(DcMotor.class, "br");
 
         intakeMotor = hardwareMap.get(DcMotor.class,"intakeMotor");
-        LaunchMotor = hardwareMap.get(DcMotor.class, "launch_motor");
+
+        LaunchMotor = hardwareMap.get(DcMotorEx.class, "launch_motor");
+        LaunchMotor.setDirection(DcMotorSimple.Direction.REVERSE);
+        LaunchMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
 
         // Setting the direction for the 4 main drive motors
         frontLeftDrive.setDirection(DcMotor.Direction.REVERSE);
@@ -56,7 +68,7 @@ public class MainTeleOp extends LinearOpMode
         backRightDrive.setDirection(DcMotor.Direction.FORWARD);
 
         // Setting the direction for the intake motor
-        intakeMotor.setDirection(DcMotorSimple.Direction.FORWARD);
+        intakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
 
         // Initialize
         initialize();
@@ -95,6 +107,7 @@ public class MainTeleOp extends LinearOpMode
             //update main components
             updateIntake();
             updateLauncher();
+            updateShootingServo();
 
             // Send calculated power to wheels
             frontLeftDrive.setPower(frontLeftPower);
@@ -110,19 +123,30 @@ public class MainTeleOp extends LinearOpMode
             // Display Intake Power
             telemetry.addData("Intake Power", intakePower);
 
+            // Display Launcher Info
+            telemetry.addData("Target RPM", "%.0f", targetRPM);
+            telemetry.addData("Current RPM", "%.0f", currentRPM);
+            telemetry.addData("RPM Error", "%.0f", targetRPM - currentRPM);
+
             telemetry.update();
         }
     }
 
     public void initialize(){
-        //Defining main gamepads
+
+        _servoHelper = new ContinuousServoHelper(hardwareMap,"servoShooter");
+        _servoHelper.setDirection(ContinuousServoHelper.Direction.REVERSE);
+        // Defining main gamepads
         _driverOneGamepad = new DisasterGamePad(gamepad1);
 
-        //Gamepad One bindings
+        // Gamepad One bindings
         _decreaseLaunchPower = new DebouncedButton(_driverOneGamepad.getDpadDown());
         _increaseLaunchPower = new DebouncedButton(_driverOneGamepad.getDpadUp());
-        //Right trigger = intake
-        //Left trigger = reverse intake
+        _stopLauncher = new DebouncedButton(_driverOneGamepad.getRightStickButton());
+        // Right trigger = intake
+        // Left trigger = reverse intake
+        _shootOneBall = new DebouncedButton(_driverOneGamepad.getAButton());
+        // X = continuous shoot
 
         //Gamepad Two bindings
 
@@ -131,15 +155,35 @@ public class MainTeleOp extends LinearOpMode
     }
 
     public void updateLauncher(){
+
+        // Increase target RPM
         if (_increaseLaunchPower.getRise()){
-            CurrentPower += PowerIncrement;
+            targetRPM += RPMIncrement;
         }
 
+        // Decrease target RPM
         if (_decreaseLaunchPower.getRise()){
-            CurrentPower -= PowerIncrement;
-
+            targetRPM -= RPMIncrement;
         }
-        LaunchMotor.setPower(CurrentPower);
+
+        // Prevent negative RPM
+        targetRPM = Math.max(0, targetRPM);
+
+        // Convert target RPM into encoder ticks per second
+        double targetTicksPerSecond = (targetRPM * ticksPerRevolution) / 60.0;
+
+        // Set motor velocity using encoder feedback
+        LaunchMotor.setVelocity(targetTicksPerSecond);
+
+        // Read actual motor velocity
+        double currentTicksPerSecond = LaunchMotor.getVelocity();
+
+        // Convert encoder ticks per second into RPM
+        currentRPM = (currentTicksPerSecond / ticksPerRevolution) * 60.0;
+
+        if (_stopLauncher.getRise()){
+            targetRPM = 0;
+        }
     }
 
     public void updateIntake(){
@@ -164,5 +208,11 @@ public class MainTeleOp extends LinearOpMode
 
         // Send Power and Direction to Intake System
         intakeMotor.setPower(intakePower);
+    }
+
+    public void updateShootingServo(){
+        if (_shootOneBall.getRise()){
+            _servoHelper.pulse(0.5, 500);
+        }
     }
 }
