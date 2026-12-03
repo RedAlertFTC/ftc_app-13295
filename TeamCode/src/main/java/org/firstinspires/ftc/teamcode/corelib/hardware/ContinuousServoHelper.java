@@ -29,15 +29,18 @@
 
 package org.firstinspires.ftc.teamcode.corelib.hardware;
 
-import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 /**
- * Helper class for controlling a Continuous Servo (CRServo) easily.
+ * Helper class for controlling a continuous-rotation servo using the standard {@link Servo} class
+ * (no CRServo required).
  * <p>
- * A continuous servo rotates continuously rather than positioning to an angle.
+ * A continuous servo rotates continuously rather than positioning to an angle. Internally the
+ * power value is mapped to a servo position: -1.0 -> position 0.0 (full reverse),
+ * 0.0 -> position 0.5 (stop), 1.0 -> position 1.0 (full forward).
  * Use {@link #setPower(double)} or the convenience methods below to control speed and direction.
  * Power ranges from -1.0 (full reverse) through 0.0 (stop/coast) to 1.0 (full forward).
  * <p>
@@ -70,8 +73,11 @@ public class ContinuousServoHelper {
         REVERSE
     }
 
-    /** The underlying CRServo hardware instance. */
-    private final CRServo crServo;
+    /** The underlying Servo hardware instance. */
+    private final Servo servo;
+
+    /** Last power value commanded (Servo has no power readback). */
+    private double currentPower = 0.0;
 
     /** Tracks the current logical direction, used by {@link #inverseDirection()}. */
     private Direction currentDirection = Direction.REVERSE; // starts stopped, default to reverse
@@ -83,6 +89,9 @@ public class ContinuousServoHelper {
     /** Stopped (coast / brake) power value. */
     public static final double POWER_STOP = 0.0;
 
+    /** Servo position at which a continuous servo is stopped. */
+    public static final double SERVO_STOP_POSITION = 0.5;
+
     /** Default forward speed for convenience methods. */
     public static final double DEFAULT_FORWARD_SPEED = 1.0;
     /** Default reverse speed for convenience methods. */
@@ -93,10 +102,10 @@ public class ContinuousServoHelper {
      *
      * @param hardwareMap  the HardwareMap containing the servo port.
      * @param telemetry    telemetry for debugging (can be null if unused).
-     * @param servoName    the name of the CRServo as configured in the robot configuration.
+     * @param servoName    the name of the Servo as configured in the robot configuration.
      */
     public ContinuousServoHelper(HardwareMap hardwareMap, Telemetry telemetry, String servoName) {
-        crServo = hardwareMap.get(CRServo.class, servoName);
+        servo = hardwareMap.get(Servo.class, servoName);
         stopServo();
     }
 
@@ -104,7 +113,7 @@ public class ContinuousServoHelper {
      * Creates a new ContinuousServoHelper with no telemetry.
      *
      * @param hardwareMap the HardwareMap containing the servo port.
-     * @param servoName   the name of the CRServo as configured in the robot configuration.
+     * @param servoName   the name of the Servo as configured in the robot configuration.
      */
     public ContinuousServoHelper(HardwareMap hardwareMap, String servoName) {
         this(hardwareMap, null, servoName);
@@ -120,7 +129,8 @@ public class ContinuousServoHelper {
      */
     public void setPower(double power) {
         double clamped = Math.max(POWER_MIN, Math.min(POWER_MAX, power));
-        crServo.setPower(clamped);
+        currentPower = clamped;
+        servo.setPosition(SERVO_STOP_POSITION + clamped * 0.5);
     }
 
     /**
@@ -130,7 +140,7 @@ public class ContinuousServoHelper {
      * @return the last set power value (-1.0 to 1.0).
      */
     public double getPower() {
-        return crServo.getPower();
+        return currentPower;
     }
 
     /**
@@ -237,7 +247,6 @@ public class ContinuousServoHelper {
      * @return true if now running forward, false if now running reverse.
      */
     public boolean toggleDirection() {
-        double currentPower = crServo.getPower();
         if (currentPower > 0) {
             reverse();
             return false;
@@ -253,16 +262,16 @@ public class ContinuousServoHelper {
      * @return true if the servo is active.
      */
     public boolean isRunning() {
-        return Math.abs(crServo.getPower()) > 0.01;
+        return Math.abs(currentPower) > 0.01;
     }
 
     /**
-     * Returns the underlying CRServo for advanced usage.
+     * Returns the underlying Servo for advanced usage.
      *
-     * @return the raw CRServo instance.
+     * @return the raw Servo instance.
      */
-    public CRServo getCRServo() {
-        return crServo;
+    public Servo getServo() {
+        return servo;
     }
 
     /**
@@ -281,7 +290,7 @@ public class ContinuousServoHelper {
      * @param increment   the amount to move toward targetPower each call.
      */
     public void rampPower(double targetPower, double increment) {
-        double current = crServo.getPower();
+        double current = currentPower;
         if (Math.abs(targetPower - current) <= increment) {
             setPower(targetPower);
         } else if (targetPower > current) {
