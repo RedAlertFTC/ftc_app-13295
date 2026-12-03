@@ -79,6 +79,9 @@ public class ContinuousServoHelper {
     /** Last power value commanded (Servo has no power readback). */
     private double currentPower = 0.0;
 
+    /** End time (System.nanoTime) of an active non-blocking pulse, or 0 if none. */
+    private long pulseEndNanos = 0;
+
     /** Tracks the current logical direction, used by {@link #inverseDirection()}. */
     private Direction currentDirection = Direction.REVERSE; // starts stopped, default to reverse
 
@@ -129,6 +132,7 @@ public class ContinuousServoHelper {
      */
     public void setPower(double power) {
         double clamped = Math.max(POWER_MIN, Math.min(POWER_MAX, power));
+        pulseEndNanos = 0; // any direct power command cancels a pending pulse
         currentPower = clamped;
         servo.setPosition(SERVO_STOP_POSITION + clamped * 0.5);
     }
@@ -301,30 +305,82 @@ public class ContinuousServoHelper {
     }
 
     /**
-     * Pulses the servo: forward for a duration, stop, then reverse for a duration, stop.
+     * Pulses the servo: runs at the given power for a duration, then stops.
+     * Positive power pulses forward, negative power pulses in reverse.
      * This method blocks until the pulse is complete.
      *
-     * @param forwardSpeed   speed for forward portion (0.0 to 1.0).
-     * @param forwardMs      milliseconds to run forward.
-     * @param reverseSpeed   speed for reverse portion (0.0 to 1.0).
-     * @param reverseMs      milliseconds to run in reverse.
+     * @param power      the power for the pulse (-1.0 to 1.0); sign sets the direction.
+     * @param durationMs milliseconds to run before stopping.
      */
-    public void pulse(double forwardSpeed, long forwardMs, double reverseSpeed, long reverseMs) {
-        forward(forwardSpeed);
-        try { Thread.sleep(forwardMs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        reverse(reverseSpeed);
-        try { Thread.sleep(reverseMs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    public void pulse(double power, long durationMs) {
+        setPower(power);
+        try { Thread.sleep(durationMs); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         stopServo();
     }
 
     /**
-     * Pulses the servo at full speed: forward then reverse, equal durations.
-     * Convenience variant of {@link #pulse(double, long, double, long)}.
+     * Pulses the servo forward at full speed for a duration, then stops.
      *
-     * @param speed     the speed for both directions (0.0 to 1.0).
-     * @param durationMs milliseconds per direction.
+     * @param durationMs milliseconds to run forward.
      */
-    public void pulse(double speed, long durationMs) {
-        pulse(speed, durationMs, speed, durationMs);
+    public void pulseForward(long durationMs) {
+        pulse(DEFAULT_FORWARD_SPEED, durationMs);
+    }
+
+    /**
+     * Pulses the servo in reverse at full speed for a duration, then stops.
+     *
+     * @param durationMs milliseconds to run in reverse.
+     */
+    public void pulseReverse(long durationMs) {
+        pulse(DEFAULT_REVERSE_SPEED, durationMs);
+    }
+
+    /**
+     * Starts a non-blocking pulse: runs at the given power and returns immediately.
+     * Call {@link #update()} every loop iteration so the servo is stopped when time is up.
+     * Positive power pulses forward, negative power pulses in reverse.
+     * Setting power directly (or calling {@link #stopServo()}) cancels the pulse.
+     *
+     * @param power      the power for the pulse (-1.0 to 1.0); sign sets the direction.
+     * @param durationMs milliseconds to run before {@link #update()} stops the servo.
+     */
+    public void startPulse(double power, long durationMs) {
+        setPower(power);
+        pulseEndNanos = System.nanoTime() + durationMs * 1_000_000L;
+    }
+
+    /**
+     * Must be called every loop to finish a pulse started with {@link #startPulse(double, long)}.
+     * Stops the servo once the pulse duration has elapsed. Safe to call when no pulse is active.
+     * <pre>
+     * servo.startPulse(1.0, 300);
+     * while (opModeIsActive()) {
+     *     servo.update();
+     *     // ... other robot work ...
+     * }
+     * </pre>
+     *
+     * @return true if a pulse is still in progress, false if finished or none active.
+     */
+    public boolean update() {
+        if (pulseEndNanos == 0) {
+            return false;
+        }
+        if (System.nanoTime() - pulseEndNanos >= 0) {
+            stopServo(); // also clears pulseEndNanos
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Returns whether a non-blocking pulse is still in progress.
+     * Does not stop the servo; call {@link #update()} for that.
+     *
+     * @return true if a pulse has been started and its duration has not yet elapsed.
+     */
+    public boolean isPulsing() {
+        return pulseEndNanos != 0 && System.nanoTime() - pulseEndNanos < 0;
     }
 }
