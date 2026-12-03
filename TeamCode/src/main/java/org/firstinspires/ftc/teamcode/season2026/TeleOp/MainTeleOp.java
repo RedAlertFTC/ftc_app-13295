@@ -211,8 +211,9 @@ public class MainTeleOp extends LinearOpMode
     }
 
     public void updateShootingServo(){
+        _servoHelper.update(); // finishes a pulse in progress
         if (_shootOneBall.getRise()){
-            _servoHelper.pulse(0.5, 500);
+            _servoHelper.startPulse(0.5, 500);
         }
     }
 }

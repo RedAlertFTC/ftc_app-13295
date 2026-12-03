@@ -57,10 +57,11 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
  * intake.forward();          // full forward
  * intake.reverse();          // full reverse
  *
- * // Direction enum
- * intake.setDirection(Direction.FORWARD);
- * Direction d = getCurrentDirection();
- * intake.inverseDirection();   // flip FORWARD ↔ REVERSE
+ * // Direction is a setting (like DcMotor.setDirection): it flips the sign of all power
+ * // commands and never starts the servo by itself.
+ * intake.setDirection(Direction.REVERSE);
+ * Direction d = intake.getCurrentDirection();
+ * intake.inverseDirection();   // flip FORWARD <-> REVERSE
  * </pre>
  */
 public class ContinuousServoHelper {
@@ -82,8 +83,11 @@ public class ContinuousServoHelper {
     /** End time (System.nanoTime) of an active non-blocking pulse, or 0 if none. */
     private long pulseEndNanos = 0;
 
-    /** Tracks the current logical direction, used by {@link #inverseDirection()}. */
-    private Direction currentDirection = Direction.REVERSE; // starts stopped, default to reverse
+    /**
+     * Direction setting. Like DcMotor.setDirection, REVERSE flips the sign of every power command.
+     * Changing it never starts the servo on its own.
+     */
+    private Direction currentDirection = Direction.FORWARD;
 
     /** Minimum (reverse) power value. */
     public static final double POWER_MIN = -1.0;
@@ -133,8 +137,17 @@ public class ContinuousServoHelper {
     public void setPower(double power) {
         double clamped = Math.max(POWER_MIN, Math.min(POWER_MAX, power));
         pulseEndNanos = 0; // any direct power command cancels a pending pulse
+        applyPower(clamped);
+    }
+
+    /**
+     * Stores the logical power and writes the servo position, applying the direction setting.
+     * Does not touch a pending pulse.
+     */
+    private void applyPower(double clamped) {
         currentPower = clamped;
-        servo.setPosition(SERVO_STOP_POSITION + clamped * 0.5);
+        double physical = (currentDirection == Direction.REVERSE) ? -clamped : clamped;
+        servo.setPosition(SERVO_STOP_POSITION + physical * 0.5);
     }
 
     /**
@@ -209,21 +222,19 @@ public class ContinuousServoHelper {
     }
 
     /**
-     * Sets the direction at full default speed.
+     * Sets the direction setting (like {@code DcMotor.setDirection}). REVERSE flips the sign of
+     * every power command, including pulses. This does NOT start the servo: a stopped servo stays
+     * stopped, and a running servo (or pending pulse) continues in the newly set direction.
      *
      * @param direction the desired {@link Direction} (FORWARD or REVERSE).
      */
     public void setDirection(Direction direction) {
         this.currentDirection = direction;
-        if (direction == Direction.FORWARD) {
-            forward();
-        } else {
-            reverse();
-        }
+        applyPower(currentPower);
     }
 
     /**
-     * Returns the current logical {@link Direction} of the servo.
+     * Returns the current {@link Direction} setting.
      *
      * @return FORWARD or REVERSE based on the last {@code setDirection()} call.
      */
@@ -232,15 +243,12 @@ public class ContinuousServoHelper {
     }
 
     /**
-     * Inverts (flips) the current direction: FORWARD ↔ REVERSE.
+     * Inverts (flips) the direction setting: FORWARD <-> REVERSE. Does not start the servo.
      *
      * @return the new {@link Direction} after inversion.
      */
     public Direction inverseDirection() {
-        currentDirection = (currentDirection == Direction.FORWARD)
-                ? Direction.REVERSE
-                : Direction.FORWARD;
-        setDirection(currentDirection);
+        setDirection(currentDirection == Direction.FORWARD ? Direction.REVERSE : Direction.FORWARD);
         return currentDirection;
     }
 
