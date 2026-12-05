@@ -37,12 +37,17 @@ public class MainTeleOp extends LinearOpMode
     private static final double DEFAULT_SHOOT_RPM = 2700.0;   // flywheel speed while A is held
     private static final double SHOOT_RPM_STEP = 25.0;        // D-pad micro adjustment per press
     private static final double SHOOT_RPM_TOLERANCE = 50.0;   // "at speed" window below the setpoint
+    // Feature flag: set to true to use the xfer servo from the start. When false, press Y to enable it at runtime.
+    // If the servo isn't in the robot configuration it is simply skipped (no crash).
+    private static final boolean XFER_ENABLED_DEFAULT = false;
     private static final double TRANSFER_SERVO_POWER = -1.0;   // transfer servo power; flip the sign if it feeds the wrong way
     private static final double SHOOT_SERVO_POWER = -1.0;    // shooter servo power while firing
     private double shootRPM = DEFAULT_SHOOT_RPM;
     private boolean _aHeld = false;          // A state this loop
     private boolean _shooting = false;       // A state last loop
     private boolean _shooterAtSpeed = false; // latched once flywheel reaches speed, cleared on release
+    private boolean _xferEnabled = false;    // xfer servo feature flag (runtime state)
+    private String _xferStatus = "";         // extra xfer info for telemetry (e.g. not found)
 
 
     // Input System
@@ -51,10 +56,11 @@ public class MainTeleOp extends LinearOpMode
     private DebouncedButton _decreaseLaunchPower;
     private DebouncedButton _stopLauncher;
     private IOnOffButton _shootButton;
+    private DebouncedButton _toggleXfer;
 
     // Other Classes
     private ContinuousServoHelper _servoHelper;
-    private ContinuousServoHelper _transferServo; // sits between the intake and the shooter servo
+    private ContinuousServoHelper _transferServo = null; // null until enabled; sits between the intake and the shooter servo
 
     @Override
     public void runOpMode() {
@@ -134,7 +140,9 @@ public class MainTeleOp extends LinearOpMode
 
             // Display Intake Power
             telemetry.addData("Intake Power", intakePower);
-            telemetry.addData("Transfer Servo", "%.1f", _transferServo.getPower());
+            telemetry.addData("Xfer", _xferEnabled
+                    ? String.format("ON power=%.1f", _transferServo.getPower())
+                    : "OFF (press Y to enable)" + _xferStatus);
 
             // Display Launcher Info
             telemetry.addData("Shoot RPM setpoint", "%.0f", shootRPM);
@@ -151,9 +159,6 @@ public class MainTeleOp extends LinearOpMode
 
         _servoHelper = new ContinuousServoHelper(hardwareMap,"servoShooter");
         _servoHelper.setDirection(ContinuousServoHelper.Direction.FORWARD);
-
-        // Transfer servo between the intake and the shooter servo (hardware map name: "xfer")
-        _transferServo = new ContinuousServoHelper(hardwareMap, "xfer");
         // Defining main gamepads
         _driverOneGamepad = new DisasterGamePad(gamepad1);
 
@@ -166,6 +171,11 @@ public class MainTeleOp extends LinearOpMode
         // A (hold) = spin flywheel to shoot RPM, then run shooter servo until released
         // D-pad up/down = micro adjust shoot RPM
         _shootButton = _driverOneGamepad.getAButton();
+        // Y = toggle xfer servo on/off (feature flag)
+        _toggleXfer = new DebouncedButton(_driverOneGamepad.getYButton());
+        if (XFER_ENABLED_DEFAULT){
+            enableXfer();
+        }
 
         //Gamepad Two bindings
 
@@ -255,6 +265,19 @@ public class MainTeleOp extends LinearOpMode
      * intake reverses it); firing the shooter always feeds forward and takes priority.
      */
     public void updateTransferServo(){
+        // Y toggles the xfer feature on/off
+        if (_toggleXfer.getRise()){
+            if (_xferEnabled){
+                disableXfer();
+            } else {
+                enableXfer();
+            }
+        }
+
+        if (!_xferEnabled || _transferServo == null){
+            return;
+        }
+
         if (_aHeld && _shooterAtSpeed){
             _transferServo.setPower(TRANSFER_SERVO_POWER);
         } else if (intakePower != 0){
@@ -262,5 +285,32 @@ public class MainTeleOp extends LinearOpMode
         } else {
             _transferServo.stopServo();
         }
+    }
+
+    /**
+     * Looks up the xfer servo (hardware map name "xfer") and turns the feature on.
+     * If it isn't in the robot configuration, the feature stays off and no error is thrown.
+     */
+    private void enableXfer(){
+        try {
+            if (_transferServo == null){
+                _transferServo = new ContinuousServoHelper(hardwareMap, "xfer");
+            }
+            _xferEnabled = true;
+            _xferStatus = "";
+        } catch (Exception e){
+            _transferServo = null;
+            _xferEnabled = false;
+            _xferStatus = " - 'xfer' NOT FOUND in config";
+        }
+    }
+
+    /** Turns the xfer feature off and stops the servo. */
+    private void disableXfer(){
+        if (_transferServo != null){
+            _transferServo.stopServo();
+        }
+        _xferEnabled = false;
+        _xferStatus = "";
     }
 }
