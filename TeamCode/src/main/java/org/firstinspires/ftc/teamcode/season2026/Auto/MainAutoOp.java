@@ -44,8 +44,8 @@ public class MainAutoOp extends LinearOpMode {
             frontRightDrive.setPower(0.5);
             backRightDrive.setPower(0.5);
 
-            // Drive for 1.5 seconds
-            sleep(1500);
+            // Drive for 0.25 seconds
+            sleep(250);
 
             // Stop all motors
             frontLeftDrive.setPower(0);
