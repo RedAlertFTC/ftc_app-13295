@@ -39,7 +39,7 @@ public class MainTeleOp extends LinearOpMode
     private static final double SHOOT_RPM_TOLERANCE = 50.0;   // "at speed" window below the setpoint
     // Feature flag: set to true to use the xfer servo from the start. When false, press Y to enable it at runtime.
     // If the servo isn't in the robot configuration it is simply skipped (no crash).
-    private static final boolean XFER_ENABLED_DEFAULT = false;
+    private static final boolean XFER_ENABLED_DEFAULT = true;
     private static final double TRANSFER_SERVO_POWER = -1.0;   // transfer servo power; flip the sign if it feeds the wrong way
     private static final double SHOOT_SERVO_POWER = -1.0;    // shooter servo power while firing
     private double shootRPM = DEFAULT_SHOOT_RPM;
@@ -57,6 +57,8 @@ public class MainTeleOp extends LinearOpMode
     private DebouncedButton _stopLauncher;
     private IOnOffButton _shootButton;
     private DebouncedButton _toggleXfer;
+    private DebouncedButton _toggleIntake;
+    private boolean intakeEnabled = false;
 
     // Other Classes
     private ContinuousServoHelper _servoHelper;
@@ -102,7 +104,7 @@ public class MainTeleOp extends LinearOpMode
             double max;
 
             double axial = -gamepad1.left_stick_y;
-            double lateral = -gamepad1.left_stick_x;
+            double lateral = gamepad1.left_stick_x;
             double yaw = gamepad1.right_stick_x;
 
             double frontLeftPower = axial + lateral + yaw;
@@ -168,6 +170,7 @@ public class MainTeleOp extends LinearOpMode
         _stopLauncher = new DebouncedButton(_driverOneGamepad.getRightStickButton());
         // Right trigger = intake
         // Left trigger = reverse intake
+        _toggleIntake = new DebouncedButton(_driverOneGamepad.getBButton());
         // A (hold) = spin flywheel to shoot RPM, then run shooter servo until released
         // D-pad up/down = micro adjust shoot RPM
         _shootButton = _driverOneGamepad.getAButton();
@@ -222,10 +225,20 @@ public class MainTeleOp extends LinearOpMode
     public void updateIntake(){
         // Detect Right Or Left Trigger and Manipulate Intake Accordingly
         // (single chain so only one value is written per loop)
+
+        // B toggles the intake on/off. getRise() consumes the press, so call it once per loop.
+        if (_toggleIntake.getRise()){
+            intakeEnabled = !intakeEnabled;
+        }
+        intakePower = intakeEnabled ? 1 : 0;
+
+/*
         if (gamepad1.right_trigger_pressed){
             //start intake
             intakePower = 1;
         }
+
+
         else if (gamepad1.left_trigger_pressed){
             //reverse intake
             intakePower = -1;
@@ -234,6 +247,8 @@ public class MainTeleOp extends LinearOpMode
             //stop intake
             intakePower = 0;
         }
+        */
+
 
         // Send Power and Direction to Intake System
         intakeMotor.setPower(intakePower);
@@ -278,7 +293,8 @@ public class MainTeleOp extends LinearOpMode
             return;
         }
 
-        if (_aHeld && _shooterAtSpeed){
+        if (_aHeld){
+            // shooter active (A held): feed forward for the whole shot
             _transferServo.setPower(TRANSFER_SERVO_POWER);
         } else if (intakePower != 0){
             _transferServo.setPower(Math.signum(intakePower) * TRANSFER_SERVO_POWER);
