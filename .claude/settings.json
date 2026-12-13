@@ -1,0 +1,6 @@
+{
+  "enabledPlugins": {
+    "pedro-pathing@ftc-claude": true,
+    "ftclib@ftc-claude": true
+  }
+}
